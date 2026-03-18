@@ -35,10 +35,12 @@ logger = logging.getLogger(__name__)
 _REMINDER_WINDOW = timedelta(hours=1)
 
 _THRESHOLDS: list[tuple[str, timedelta]] = [
-    ("7d", timedelta(days=7)),
-    ("3d", timedelta(days=3)),
-    ("1d", timedelta(hours=24)),
+    # Ordered smallest-to-largest so `time_left <= threshold` matches the most
+    # specific (nearest) applicable label first when iterating.
     ("2h", timedelta(hours=2)),
+    ("1d", timedelta(hours=24)),
+    ("3d", timedelta(days=3)),
+    ("7d", timedelta(days=7)),
 ]
 
 
@@ -85,7 +87,6 @@ async def send_reminders(context) -> None:
         # ── Mark expired ──────────────────────────────────────────────────────
         if time_left.total_seconds() <= 0 and "due" not in reminders_sent:
             expire_task(task["_id"])
-            mark_reminder_sent(task["_id"], "due")
             entity_name = None
             if task.get("target_entity_id"):
                 ent = get_entity(task["target_entity_id"])
@@ -100,6 +101,7 @@ async def send_reminders(context) -> None:
                 text += f"\n\n📣 Still pending: {mention_str}"
             try:
                 await bot.send_message(chat_id=group_chat_id, text=text, parse_mode=ParseMode.HTML)
+                mark_reminder_sent(task["_id"], "due")
             except Exception as exc:
                 logger.error("Failed to send deadline-reached message: %s", exc)
             continue

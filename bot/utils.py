@@ -2,14 +2,25 @@
 Shared utilities for the Task Bot.
 """
 
+import logging
 import os
 from datetime import datetime
 from typing import Optional
 
+logger = logging.getLogger(__name__)
+
 # ── Admin list ────────────────────────────────────────────────────────────────
 # Comma-separated Telegram user IDs in ADMIN_IDS env var.
 _raw = os.getenv("ADMIN_IDS", "")
-ADMIN_IDS: list[int] = [int(x.strip()) for x in _raw.split(",") if x.strip()]
+ADMIN_IDS: list[int] = []
+for _token in _raw.split(","):
+    _token = _token.strip()
+    if not _token:
+        continue
+    try:
+        ADMIN_IDS.append(int(_token))
+    except ValueError:
+        logger.warning("ADMIN_IDS: skipping non-integer token %r", _token)
 
 
 def is_admin(telegram_id: int) -> bool:
@@ -62,7 +73,11 @@ def format_task_html(task: dict, entity_name: Optional[str] = None) -> str:
 def format_task_short(index: int, task: dict) -> str:
     """One-line HTML summary (for lists)."""
     deadline_str = task["deadline"].strftime("%Y-%m-%d")
-    status_emoji = "✅" if task["status"] == "completed" else "⏳"
+    status_emoji = {
+        "active": "⏳",
+        "completed": "✅",
+        "expired": "❌",
+    }.get(task.get("status", "active"), "⏳")
     return f"{index}. {status_emoji} <b>{_h(task['title'])}</b> — due {deadline_str} [<code>{task['_id']}</code>]"
 
 

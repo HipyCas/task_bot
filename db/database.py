@@ -10,6 +10,7 @@ Collections:
   settings       – bot-wide key/value settings (for future extension)
 """
 
+import logging
 import os
 import re
 from datetime import datetime
@@ -19,6 +20,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
 from pymongo import MongoClient, ASCENDING
+from pymongo.errors import OperationFailure
 
 load_dotenv()
 
@@ -38,8 +40,10 @@ users_col.create_index("telegram_id", unique=True)
 # Drop the old single-field 'name' unique index if it exists (migration to compound index)
 try:
     entities_col.drop_index("name_1")
-except Exception:
-    pass
+except OperationFailure:
+    pass  # Index doesn't exist – that's fine
+except Exception as _exc:
+    logging.getLogger(__name__).warning("Unexpected error dropping legacy index 'name_1': %s", _exc)
 entities_col.create_index(
     [("name", ASCENDING), ("group_chat_id", ASCENDING)], unique=True
 )
@@ -225,6 +229,13 @@ def get_all_entities(group_chat_id: Optional[int] = None) -> list:
     return list(entities_col.find(query))
 
 
+def get_all_entities_for_groups(group_chat_ids: list) -> list:
+    """Return all entities belonging to any of the given group_chat_ids."""
+    if not group_chat_ids:
+        return []
+    return list(entities_col.find({"group_chat_id": {"$in": group_chat_ids}}))
+
+
 def delete_entity(entity_id) -> bool:
     """Delete an entity and unassign its members. Returns True if deleted."""
     oid = _to_oid(entity_id)
@@ -301,6 +312,13 @@ def get_all_tasks(group_chat_id: Optional[int] = None) -> list:
     """Return all tasks, optionally filtered to a specific group."""
     query = {"group_chat_id": group_chat_id} if group_chat_id is not None else {}
     return list(tasks_col.find(query))
+
+
+def get_all_tasks_for_groups(group_chat_ids: list) -> list:
+    """Return all tasks belonging to any of the given group_chat_ids."""
+    if not group_chat_ids:
+        return []
+    return list(tasks_col.find({"group_chat_id": {"$in": group_chat_ids}}))
 
 
 def set_task_message_id(task_id, message_id: int) -> None:

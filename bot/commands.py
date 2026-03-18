@@ -33,7 +33,9 @@ from db.database import (
     delete_entity,
     get_admin_groups,
     get_all_entities,
+    get_all_entities_for_groups,
     get_all_tasks,
+    get_all_tasks_for_groups,
     get_entity,
     get_entity_by_name,
     get_entity_members,
@@ -450,11 +452,18 @@ async def list_tasks(update: Update, context: CallbackContext) -> None:
     if not await _admin_only(update):
         return
 
-    group_chat_id = _resolve_group(context, update.effective_user.id)
-    tasks = get_all_tasks(group_chat_id)
+    admin_id = update.effective_user.id
+    group_chat_id = _resolve_group(context, admin_id)
+    if group_chat_id is not None:
+        tasks = get_all_tasks(group_chat_id)
+    else:
+        # Admin manages multiple groups — show tasks across all their groups
+        admin_groups = get_admin_groups(admin_id)
+        group_ids = [g["chat_id"] for g in admin_groups]
+        tasks = get_all_tasks_for_groups(group_ids)
+
     if not tasks:
-        suffix = "" if group_chat_id else " across all your groups"
-        await update.message.reply_text(f"No tasks found{suffix}.")
+        await update.message.reply_text("No tasks found.")
         return
 
     lines = ["<b>Tasks</b>\n"]
@@ -480,7 +489,14 @@ async def task_status(update: Update, context: CallbackContext) -> None:
         await update.message.reply_text("❌ Task not found or invalid ID.")
         return
 
+    # Authorization: task must belong to one of this admin's groups
     task = status["task"]
+    admin_groups = get_admin_groups(update.effective_user.id)
+    allowed_group_ids = {g["chat_id"] for g in admin_groups}
+    if task.get("group_chat_id") not in allowed_group_ids:
+        await update.message.reply_text("⛔ You don't have access to this task.")
+        return
+
     entity_name = None
     if task.get("target_entity_id"):
         ent = get_entity(task["target_entity_id"])
@@ -706,8 +722,16 @@ async def list_entities(update: Update, context: CallbackContext) -> None:
     if not await _admin_only(update):
         return
 
-    group_chat_id = _resolve_group(context, update.effective_user.id)
-    entities = get_all_entities(group_chat_id)
+    admin_id = update.effective_user.id
+    group_chat_id = _resolve_group(context, admin_id)
+    if group_chat_id is not None:
+        entities = get_all_entities(group_chat_id)
+    else:
+        # Admin manages multiple groups — show entities across all their groups
+        admin_groups = get_admin_groups(admin_id)
+        group_ids = [g["chat_id"] for g in admin_groups]
+        entities = get_all_entities_for_groups(group_ids)
+
     if not entities:
         await update.message.reply_text("No entities found. Create one with /addentity.")
         return
