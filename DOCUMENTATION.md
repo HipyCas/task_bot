@@ -2,10 +2,10 @@
 
 ## Overview
 
-**Task Bot** is a Telegram bot that helps a team manage tasks with deadlines.
-The team is composed of several **entities** (sub-groups of one or more people each).
-Tasks can be assigned either to a specific entity (any one of its members completes it) or to every individual in the group.
-The bot posts announcements and reminders to a configured Telegram group and lets users mark tasks as complete through private messages.
+**Task Bot** is a Telegram bot that helps teams manage tasks with deadlines.
+An admin can register multiple Telegram groups, each with its own set of **entities** (sub-teams) and **tasks**.
+Tasks can be assigned either to a specific entity (any one of its members completes it) or to every member of the group individually.
+The bot posts announcements and reminders to each group and lets users mark tasks as complete through private messages.
 
 ---
 
@@ -13,10 +13,12 @@ The bot posts announcements and reminders to a configured Telegram group and let
 
 | Term | Description |
 |------|-------------|
-| **Entity** | A named sub-group of the team (one or more members). |
-| **Admin** | A Telegram user whose ID is listed in `ADMIN_IDS`. Admins create tasks and manage entities. |
-| **Group** | The Telegram group chat where the bot posts task announcements and reminders. |
-| **Individual task** | A task every team member must complete independently. |
+| **Group** | A registered Telegram group chat. Each group has its own entities, members, and tasks. |
+| **Entity** | A named sub-group scoped to a specific group (one or more members). |
+| **Group member** | Any user who belongs to a registered group. Used as targets for individual tasks. |
+| **Admin** | A Telegram user whose ID is listed in `ADMIN_IDS`. Admins can manage multiple groups. |
+| **Active group** | The group currently selected for admin DM commands (auto-selected when only one group; use `/selectgroup` otherwise). |
+| **Individual task** | A task every group member must complete independently. |
 | **Entity task** | A task assigned to one specific entity; any one of its members may complete it on behalf of the entity. |
 
 ---
@@ -32,13 +34,13 @@ task_bot/
 ├── bot/
 │   ├── __init__.py
 │   ├── handlers.py      Application factory – registers all handlers & the reminder job
-│   ├── commands.py      Admin command handlers (task creation conversation, entity management)
-│   ├── scheduler.py     Hourly job that sends deadline reminders to the group
+│   ├── commands.py      Admin command handlers (task creation conversation, entity/group management)
+│   ├── scheduler.py     Hourly job that sends deadline reminders to each group
 │   └── utils.py         Shared helpers: admin check, HTML formatters, mention builder
 │
 └── db/
     ├── __init__.py
-    └── database.py      MongoDB layer – all reads / writes for users, entities, tasks, settings
+    └── database.py      MongoDB layer – all reads / writes for users, entities, tasks, groups, settings
 ```
 
 ### Technology stack
@@ -64,14 +66,37 @@ task_bot/
 }
 ```
 
-### `entities` collection
+### `groups` collection
 ```json
 {
   "_id":        "<ObjectId>",
-  "name":       "Team Alpha",
+  "chat_id":    -1001234567890,
+  "chat_name":  "Team Chat",
+  "admin_ids":  [987654321],
   "created_at": "<datetime>"
 }
 ```
+
+### `group_members` collection
+```json
+{
+  "group_chat_id": -1001234567890,
+  "telegram_id":   123456789,
+  "added_at":      "<datetime>"
+}
+```
+Indexed uniquely on `(group_chat_id, telegram_id)`.
+
+### `entities` collection
+```json
+{
+  "_id":          "<ObjectId>",
+  "name":         "Team Alpha",
+  "group_chat_id": -1001234567890,
+  "created_at":   "<datetime>"
+}
+```
+Indexed uniquely on `(name, group_chat_id)` — the same name may exist across different groups.  
 Members are stored on the user document (`entity_id` foreign key).
 
 ### `tasks` collection
@@ -93,9 +118,7 @@ Members are stored on the user document (`entity_id` foreign key).
   "reminders_sent":  ["7d", "3d"]
 }
 ```
-
-### `settings` collection
-Key/value store used for `group_chat_id`.
+`target_user_ids` for individual tasks is populated from the group's member list at the moment of task creation.
 
 ---
 
@@ -105,7 +128,7 @@ Key/value store used for `group_chat_id`.
 
 | Command | Who | Description |
 |---------|-----|-------------|
-| `/setgroup` | Admin | Register this group as the announcement channel. |
+| `/setgroup` | Admin | Register this group as a managed group. |
 
 ### Private Chat – All Users
 
@@ -119,15 +142,18 @@ Key/value store used for `group_chat_id`.
 
 | Command | Description |
 |---------|-------------|
-| `/start` | Show admin welcome screen and command list. |
+| `/start` | Show admin welcome screen, groups list, and command list. |
+| `/selectgroup` | Set the active group for subsequent admin commands (required when managing multiple groups). |
 | `/newtask` | Start the task-creation wizard (see flow below). |
-| `/tasks` | List all tasks (active and completed). |
+| `/tasks` | List tasks for the active group (or all groups if none selected). |
 | `/taskstatus <task_id>` | Show who has/hasn't completed a specific task. |
-| `/addentity <name>` | Create a new entity. |
+| `/addentity <name>` | Create a new entity in the active group. |
 | `/delentity <name>` | Delete an entity and unassign its members. |
-| `/addmember @username <entity>` | Assign a registered user to an entity. |
-| `/removemember @username` | Remove a user from their entity. |
-| `/entities` | List all entities and their members. |
+| `/addmember @username <entity>` | Assign a registered user to an entity (also adds them to the group). |
+| `/addgroupmember @username` | Add a registered user to the active group's member list. |
+| `/removemember @username` | Remove a user from their entity (they remain a group member). |
+| `/removegroupmember @username` | Remove a user from the active group member list entirely. |
+| `/entities` | List all entities and their members for the active group. |
 
 ---
 
@@ -138,10 +164,13 @@ Key/value store used for `group_chat_id`.
 1. Create a bot via [@BotFather](https://t.me/BotFather) and get the token.
 2. Set up `.env` (see **Environment Variables** below).
 3. Start the bot: `python main.py`
-4. Add the bot to the Telegram group.
-5. An admin sends `/setgroup` in the group to register it.
+4. Add the bot to each Telegram group.
+5. An admin sends `/setgroup` in each group to register it.
 6. Each team member sends `/start` to the bot in a private chat so it can message them.
-7. Admin creates entities with `/addentity` and assigns members with `/addmember`.
+7. If managing multiple groups, run `/selectgroup` in a private chat to set the active group.
+8. Admin creates entities with `/addentity` and assigns members with `/addmember`.
+
+> **Note**: Users are also tracked automatically when they join or leave a registered group (via Telegram's `ChatMemberUpdated` events), provided the bot has sufficient permissions.
 
 ### 2 – Creating a Task
 
@@ -149,6 +178,9 @@ All done in a **private chat** with the bot (admin only):
 
 ```
 Admin: /newtask
+Bot:   (if multiple groups) Select the group for this task:
+       [Team Chat A]  [Team Chat B]
+Admin: [clicks "Team Chat A"]
 Bot:   Enter the task title:
 Admin: Submit Q1 Report
 Bot:   Enter a short description:
@@ -156,7 +188,7 @@ Admin: Fill in the quarterly performance template and upload to Drive.
 Bot:   Enter the deadline in UTC (YYYY-MM-DD or YYYY-MM-DD HH:MM):
 Admin: 2026-04-01 12:00
 Bot:   Who should complete this task?
-       [Assign to an Entity]  [Assign to All Members]
+       [Assign to an Entity]  [Assign to All Group Members]
 Admin: [clicks "Assign to an Entity"]
 Bot:   Select the entity:
        [Team Alpha]  [Team Beta]
@@ -164,7 +196,7 @@ Admin: [clicks "Team Alpha"]
 Bot:   ✅ Task created!  (confirmation)
 ```
 
-The bot immediately posts the task to the registered group.
+The bot immediately posts the task to the relevant group.
 
 At any step, the admin can send `/cancel` to abort.
 
@@ -196,7 +228,7 @@ Bot:
   🆔 ID: 66f1a2b3c4d5e6f7a8b9c0d1
 
   Completed:
-    ✅ Alice [Team Alpha]
+    ✅ Alice (on behalf of Team Alpha)
 
   Pending:
     ⏳ Team Alpha
@@ -269,7 +301,8 @@ The bot uses **long polling** (no webhook required) and works behind NAT/firewal
 
 ## Security Notes
 
-- Only users listed in `ADMIN_IDS` can create tasks or manage entities.
-- `ADMIN_IDS` is read from the environment; never commit secrets to version control.
+- Only users listed in `ADMIN_IDS` can create tasks or manage entities and group members.
+- `ADMIN_IDS` is read from the environment at startup; never commit secrets to version control.
 - The `.env` file is listed in `.gitignore`.
-- All group notifications use HTML parse mode with proper escaping (`&`, `<`, `>`) to prevent injection.
+- All messages use HTML parse mode with proper escaping (`&`, `<`, `>`) to prevent injection.
+- Invalid task/entity IDs are handled gracefully without raising exceptions (no crash-on-typo).
