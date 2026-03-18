@@ -9,6 +9,7 @@ Collections:
 """
 
 import os
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -78,7 +79,8 @@ def get_user(telegram_id: int) -> Optional[dict]:
 def get_user_by_username(username: str) -> Optional[dict]:
     """Lookup by @username (case-insensitive, with or without '@')."""
     name = username.lstrip("@")
-    return users_col.find_one({"username": {"$regex": f"^{name}$", "$options": "i"}})
+    escaped_name = re.escape(name)
+    return users_col.find_one({"username": {"$regex": f"^{escaped_name}$", "$options": "i"}})
 
 
 def get_all_users() -> list:
@@ -117,7 +119,8 @@ def get_entity(entity_id) -> Optional[dict]:
 
 
 def get_entity_by_name(name: str) -> Optional[dict]:
-    return entities_col.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}})
+    escaped_name = re.escape(name)
+    return entities_col.find_one({"name": {"$regex": f"^{escaped_name}$", "$options": "i"}})
 
 
 def get_all_entities() -> list:

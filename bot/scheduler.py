@@ -108,9 +108,8 @@ async def send_reminders(context) -> None:
         for label, threshold in _THRESHOLDS:
             if label in reminders_sent:
                 continue
-            # Fire if we're within [threshold, threshold - _REMINDER_WINDOW]
-            lower = threshold - _REMINDER_WINDOW
-            if lower < time_left <= threshold:
+            # Fire once when we are at or past the threshold but before expiry.
+            if time_left <= threshold:
                 entity_name = None
                 if task.get("target_entity_id"):
                     ent = get_entity(task["target_entity_id"])

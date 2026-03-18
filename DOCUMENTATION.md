@@ -3,7 +3,7 @@
 ## Overview
 
 **Task Bot** is a Telegram bot that helps a team manage tasks with deadlines.
-The team is composed of several **entities** (sub-groups of 1–4 people each).
+The team is composed of several **entities** (sub-groups of one or more people each).
 Tasks can be assigned either to a specific entity (any one of its members completes it) or to every individual in the group.
 The bot posts announcements and reminders to a configured Telegram group and lets users mark tasks as complete through private messages.
 
@@ -13,7 +13,7 @@ The bot posts announcements and reminders to a configured Telegram group and let
 
 | Term | Description |
 |------|-------------|
-| **Entity** | A named sub-group of the team (1–4 members). |
+| **Entity** | A named sub-group of the team (one or more members). |
 | **Admin** | A Telegram user whose ID is listed in `ADMIN_IDS`. Admins create tasks and manage entities. |
 | **Group** | The Telegram group chat where the bot posts task announcements and reminders. |
 | **Individual task** | A task every team member must complete independently. |

@@ -245,9 +245,10 @@ async def _finish_newtask(query_or_message, context: CallbackContext) -> int:
     success_text = f"✅ Task created!\n\n{task_text}"
 
     try:
+    try:
         await query_or_message.edit_message_text(success_text, parse_mode=ParseMode.HTML)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.error("Failed to edit message text after task creation: %s", exc)
 
     # Post to group
     group_id = task.get("group_chat_id")
@@ -436,7 +437,7 @@ async def list_entities(update: Update, context: CallbackContext) -> None:
     lines = ["<b>Entities</b>\n"]
     for ent in entities:
         members = get_entity_members(ent["_id"])
-        member_names = ", ".join(m.get("first_name", "?") for m in members) or "<i>no members</i>"
+        member_names = ", ".join(_h(m.get("first_name", "?")) for m in members) or "<i>no members</i>"
         lines.append(f"• <b>{_h(ent['name'])}</b>: {member_names}")
 
     await update.message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
